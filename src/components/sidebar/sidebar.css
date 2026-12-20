@@ -114,11 +114,15 @@
   width: 38px;
   height: 38px;
   place-items: center;
+  overflow: hidden;
   border-radius: 50%;
-  background: rgb(255 255 255 / 16%);
-  color: #f2fbf5;
-  font-size: 19px;
-  font-weight: 600;
+  background: #ffffff;
+}
+
+.green-sidebar__logo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .green-sidebar__brand-copy {

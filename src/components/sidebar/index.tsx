@@ -77,7 +77,11 @@ export const GreenSidebar = () => {
       <div className={`green-sidebar__layout${isOpen ? "" : " is-collapsed"}`}>
         <aside className="green-sidebar__rail" aria-label="Main sections">
           <div className="green-sidebar__mark" aria-label="Performance tracker">
-            G
+            <img
+              src="/logo.png"
+              alt=""
+              className="green-sidebar__logo"
+            />
           </div>
           <div className="green-sidebar__rail-nav">
             <button
