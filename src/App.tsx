@@ -20,14 +20,13 @@ import { App as AntdApp } from "antd";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
 import { GreenSidebar, Header } from "./components";
 import { ColorModeContextProvider } from "./contexts/color-mode";
-import { PerformancePage } from "./pages/performance";
-import { DriverQualityPage } from "./pages/driver-quality";
-import { PaymentPage } from "./pages/payment";
-import { IncidencePage } from "./pages/incidence";
-import { ReportsPage } from "./pages/reports";
-import { RidersPage } from "./pages/riders";
-import { RiderShowPage } from "./pages/riders/show";
-import { WeeksPage } from "./pages/weeks";
+import { OverviewPage } from "./pages/workspace/overview";
+import { DailySyncPage } from "./pages/workspace/daily-sync";
+import { WeeklyPerformancePage } from "./pages/workspace/weekly-performance";
+import { RidersPage } from "./pages/rider-operations/riders";
+import { DataFeedPage } from "./pages/data/data-feed";
+import { ReportsPage } from "./pages/data/reports";
+import { SettingsPage } from "./pages/data/settings";
 import authProvider from "./providers/auth";
 import { dataProvider } from "./providers/data";
 import { supabaseClient } from "./providers/supabase-client";
@@ -49,36 +48,46 @@ function App() {
               routerProvider={routerProvider}
               notificationProvider={useNotificationProvider}
               resources={[
+                { name: "workspace", meta: { label: "Workspace" } },
+                {
+                  name: "overview",
+                  list: "/",
+                  meta: { label: "Overview", parent: "workspace" },
+                },
+                {
+                  name: "daily-sync",
+                  list: "/daily-sync",
+                  meta: { label: "Daily sync", parent: "workspace" },
+                },
+                {
+                  name: "weekly-performance",
+                  list: "/weekly-performance",
+                  meta: { label: "Weekly performance", parent: "workspace" },
+                },
+                {
+                  name: "rider-operations",
+                  meta: { label: "Rider operations" },
+                },
                 {
                   name: "riders",
                   list: "/riders",
-                  meta: { label: "Riders" },
+                  meta: { label: "Riders", parent: "rider-operations" },
                 },
-                { name: "weeks", list: "/weeks", meta: { label: "Weeks" } },
+                { name: "data", meta: { label: "Data" } },
                 {
-                  name: "payments",
-                  list: "/payments",
-                  meta: { label: "Payment" },
-                },
-                {
-                  name: "incidence",
-                  list: "/incidence",
-                  meta: { label: "Incidence" },
-                },
-                {
-                  name: "performance",
-                  list: "/performance",
-                  meta: { label: "Performance" },
-                },
-                {
-                  name: "driver-quality",
-                  list: "/driver-quality",
-                  meta: { label: "Driver quality" },
+                  name: "data-feed",
+                  list: "/data-feed",
+                  meta: { label: "Data feed", parent: "data" },
                 },
                 {
                   name: "reports",
-                  list: "/",
-                  meta: { label: "Dashboard" },
+                  list: "/reports",
+                  meta: { label: "Reports", parent: "data" },
+                },
+                {
+                  name: "settings",
+                  list: "/settings",
+                  meta: { label: "Settings", parent: "data" },
                 },
                 {
                   name: "admins",
@@ -108,18 +117,16 @@ function App() {
                     </Authenticated>
                   }
                 >
-                  <Route index element={<ReportsPage />} />
-                  <Route path="/riders" element={<RidersPage />} />
-                  <Route path="/riders/show/:id" element={<RiderShowPage />} />
-                  <Route path="/weeks" element={<WeeksPage />} />
-                  <Route path="/payments" element={<PaymentPage />} />
-                  <Route path="/incidence" element={<IncidencePage />} />
-                  <Route path="/performance" element={<PerformancePage />} />
+                  <Route index element={<OverviewPage />} />
+                  <Route path="/daily-sync" element={<DailySyncPage />} />
                   <Route
-                    path="/driver-quality"
-                    element={<DriverQualityPage />}
+                    path="/weekly-performance"
+                    element={<WeeklyPerformancePage />}
                   />
+                  <Route path="/riders" element={<RidersPage />} />
+                  <Route path="/data-feed" element={<DataFeedPage />} />
                   <Route path="/reports" element={<ReportsPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/admins" element={<AdminsPage />} />
                   <Route path="*" element={<ErrorComponent />} />
                 </Route>

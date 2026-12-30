@@ -78,6 +78,7 @@ export const Header: React.FC<RefineThemedLayoutHeaderProps> = ({
   return (
     <AntdLayout.Header style={headerStyles}>
       <Space>
+        <Text strong>Welcome, {firstName}</Text>
         {isAdmin && (
           <Button
             icon={<SafetyOutlined />}
@@ -94,7 +95,6 @@ export const Header: React.FC<RefineThemedLayoutHeaderProps> = ({
           defaultChecked={mode === "dark"}
         />
         <Space style={{ marginLeft: "8px" }} size="middle">
-          <Text strong>Welcome, {firstName}</Text>
           <Avatar src={user?.avatar} alt={user?.name ?? user?.email}>
             {!user?.avatar && avatarInitial}
           </Avatar>

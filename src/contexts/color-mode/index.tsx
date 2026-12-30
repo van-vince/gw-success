@@ -54,6 +54,11 @@ export const ColorModeContextProvider: React.FC<PropsWithChildren> = ({
         // you can change the theme colors here. example: ...RefineThemes.Magenta,
         theme={{
           ...RefineThemes.Blue,
+          token: {
+            ...RefineThemes.Blue.token,
+            fontFamily: "Inter, sans-serif",
+            fontSize: 15,
+          },
           algorithm: mode === "light" ? defaultAlgorithm : darkAlgorithm,
         }}
       >

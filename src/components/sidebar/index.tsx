@@ -1,14 +1,16 @@
 import {
+  AppstoreOutlined,
   BarChartOutlined,
-  CreditCardOutlined,
+  CloudUploadOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
-  FlagOutlined,
-  TeamOutlined,
-  CalendarOutlined,
-  CheckCircleOutlined,
+  LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  DashboardOutlined,
+  SettingOutlined,
+  SyncOutlined,
+  TeamOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import { Layout, Menu, Typography } from "antd";
 import type { MenuProps } from "antd";
@@ -19,35 +21,35 @@ import "./sidebar.css";
 const { Sider } = Layout;
 const { Text } = Typography;
 
-const navigationItems: MenuProps["items"] = [
-  { key: "/", icon: <DashboardOutlined />, label: "Dashboard" },
+const navigationSections = [
   {
-    key: "add-data",
-    icon: <DatabaseOutlined />,
-    label: "Add data",
+    key: "workspace",
+    icon: <AppstoreOutlined />,
+    label: "Workspace",
     children: [
-      { key: "/riders", icon: <TeamOutlined />, label: "Riders" },
-      { key: "/weeks", icon: <CalendarOutlined />, label: "Weeks" },
-      { key: "/payments", icon: <CreditCardOutlined />, label: "Payments" },
-      { key: "/incidence", icon: <FlagOutlined />, label: "Incidence" },
+      { key: "/", icon: <DashboardOutlined />, label: "Overview" },
+      { key: "/daily-sync", icon: <SyncOutlined />, label: "Daily sync" },
       {
-        key: "/performance",
-        icon: <CheckCircleOutlined />,
-        label: "Performance",
-      },
-      {
-        key: "/driver-quality",
-        icon: <TeamOutlined />,
-        label: "Driver quality",
+        key: "/weekly-performance",
+        icon: <LineChartOutlined />,
+        label: "Weekly performance",
       },
     ],
   },
   {
-    key: "reports-section",
-    icon: <BarChartOutlined />,
-    label: "Reports",
+    key: "rider-operations",
+    icon: <TeamOutlined />,
+    label: "Rider operations",
+    children: [{ key: "/riders", icon: <UserOutlined />, label: "Riders" }],
+  },
+  {
+    key: "data",
+    icon: <DatabaseOutlined />,
+    label: "Data",
     children: [
+      { key: "/data-feed", icon: <CloudUploadOutlined />, label: "Data feed" },
       { key: "/reports", icon: <BarChartOutlined />, label: "Reports" },
+      { key: "/settings", icon: <SettingOutlined />, label: "Settings" },
     ],
   },
 ];
@@ -57,8 +59,9 @@ export const GreenSidebar = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const selectedKey = location.pathname;
-  const activeSection =
-    selectedKey === "/" || selectedKey === "/reports" ? "reports" : "data";
+  const activeSection = navigationSections.find((section) =>
+    section.children.some((item) => item.key === selectedKey),
+  )?.key;
 
   const handleMenuClick: MenuProps["onClick"] = ({ key }) => {
     if (key.startsWith("/")) {
@@ -69,7 +72,7 @@ export const GreenSidebar = () => {
   return (
     <Sider
       className="green-sidebar"
-      width={isOpen ? 300 : 64}
+      width={isOpen ? 320 : 64}
       theme="light"
       breakpoint="lg"
       collapsedWidth={0}
@@ -84,28 +87,20 @@ export const GreenSidebar = () => {
             />
           </div>
           <div className="green-sidebar__rail-nav">
-            <button
-              type="button"
-              className={`green-sidebar__rail-button${
-                activeSection === "reports" ? " is-active" : ""
-              }`}
-              aria-label="Dashboard"
-              aria-pressed={activeSection === "reports"}
-              onClick={() => navigate("/")}
-            >
-              <DashboardOutlined />
-            </button>
-            <button
-              type="button"
-              className={`green-sidebar__rail-button${
-                activeSection === "data" ? " is-active" : ""
-              }`}
-              aria-label="Add data"
-              aria-pressed={activeSection === "data"}
-              onClick={() => navigate("/riders")}
-            >
-              <DatabaseOutlined />
-            </button>
+            {navigationSections.map((section) => (
+              <button
+                key={section.key}
+                type="button"
+                className={`green-sidebar__rail-button${
+                  activeSection === section.key ? " is-active" : ""
+                }`}
+                aria-label={section.label}
+                aria-pressed={activeSection === section.key}
+                onClick={() => navigate(section.children[0].key)}
+              >
+                {section.icon}
+              </button>
+            ))}
           </div>
           <button
             type="button"
@@ -130,9 +125,9 @@ export const GreenSidebar = () => {
             className="green-sidebar__menu"
             mode="inline"
             theme="light"
-            items={navigationItems}
+            items={navigationSections}
             selectedKeys={[selectedKey]}
-            defaultOpenKeys={["add-data", "reports-section"]}
+            defaultOpenKeys={navigationSections.map((section) => section.key)}
             onClick={handleMenuClick}
           />
         </div>

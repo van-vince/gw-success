@@ -17,7 +17,7 @@ export const ResourceLanding = ({
     style={{ display: "flex", padding: 24 }}
   >
     <div>
-      <Title level={2} style={{ marginBottom: 8 }}>
+      <Title level={2} style={{ marginBottom: 8, fontWeight: 700 }}>
         {title}
       </Title>
       <Paragraph type="secondary" style={{ marginBottom: 0 }}>

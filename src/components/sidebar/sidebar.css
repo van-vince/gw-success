@@ -5,15 +5,15 @@
   height: 100vh;
   min-height: 100vh;
   overflow-y: auto;
-  background: #28785f;
-  border-right: 1px solid #1f6c54;
+  background: #114f21;
+  border-right: 1px solid #245531;
 }
 
 .green-sidebar__layout {
   display: flex;
   height: 100%;
   min-height: 100vh;
-  background: #2d8569;
+  background: #1b5d2b;
 }
 
 .green-sidebar__rail {
@@ -134,7 +134,7 @@
 
 .green-sidebar__brand-name.ant-typography {
   color: #ffffff;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1.2;
@@ -159,21 +159,24 @@
   border-inline-end: 0;
   background: transparent;
   color: #f0f8f2;
-  font-size: 13px;
+  font-size: 14px;
 }
-
-.green-sidebar__menu.ant-menu-light .ant-menu-submenu-title,
 .green-sidebar__menu.ant-menu-light .ant-menu-item {
   width: auto;
-  margin: 3px 9px;
+  margin: 3px 9px 3px 0;
+  padding-inline-end: 8px;
   border-radius: 20px;
   color: #f0f8f2;
 }
 
+.green-sidebar__menu.ant-menu-light .ant-menu-sub .ant-menu-item {
+  padding-inline-start: 32px !important;
+}
+
 .green-sidebar__menu.ant-menu-light .ant-menu-submenu-title {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.045em;
+  letter-spacing: 0.01em;
   text-transform: uppercase;
 }
 
@@ -182,14 +185,16 @@
 }
 
 .green-sidebar__menu.ant-menu-light .ant-menu-item .ant-menu-title-content,
-.green-sidebar__menu.ant-menu-light .ant-menu-submenu-title .ant-menu-title-content {
+.green-sidebar__menu.ant-menu-light
+  .ant-menu-submenu-title
+  .ant-menu-title-content {
   margin-inline-start: 10px;
 }
 
 .green-sidebar__menu.ant-menu-light .ant-menu-item .anticon,
 .green-sidebar__menu.ant-menu-light .ant-menu-submenu-title .anticon {
   color: #c4e3d1;
-  font-size: 14px;
+  font-size: 17px;
 }
 
 .green-sidebar__menu.ant-menu-light .ant-menu-sub {
@@ -206,8 +211,12 @@
   color: #348f70;
 }
 
-.green-sidebar__menu.ant-menu-light .ant-menu-submenu-open > .ant-menu-submenu-title,
-.green-sidebar__menu.ant-menu-light .ant-menu-submenu-active > .ant-menu-submenu-title {
+.green-sidebar__menu.ant-menu-light
+  .ant-menu-submenu-open
+  > .ant-menu-submenu-title,
+.green-sidebar__menu.ant-menu-light
+  .ant-menu-submenu-active
+  > .ant-menu-submenu-title {
   color: #ffffff;
 }
 
