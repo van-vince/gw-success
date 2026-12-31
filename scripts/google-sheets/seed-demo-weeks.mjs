@@ -5,9 +5,10 @@
 //
 // Usage:
 //   SUPABASE_URL=https://<ref>.supabase.co SHEET_SYNC_SECRET=... \
-//   node scripts/google-sheets/seed-demo-weeks.mjs /path/to/riders.csv [--weeks 5] [--end YYYY-MM-DD]
+//   node scripts/google-sheets/seed-demo-weeks.mjs /path/to/riders.csv [--weeks "Demo Week 1,Demo Week 2"]
 //
-// --end is the upload date of the newest week (default: today, UTC). Each earlier week is 7 days back.
+// --weeks lists the week names (the week_number values in the app) to load, comma-separated.
+// Each upload is linked to its week by name, so any existing week can be loaded, including past weeks.
 // Re-running with the same arguments replaces the same weeks with the same numbers.
 
 import { readFileSync } from "node:fs";
@@ -18,17 +19,15 @@ const option = (name, fallback) => {
   const index = args.indexOf(`--${name}`);
   return index >= 0 ? args[index + 1] : fallback;
 };
-const weekCount = Number(option("weeks", "5"));
-const endDate = option("end", new Date().toISOString().slice(0, 10));
+const weekNames = option("weeks", "Demo Week 1,Demo Week 2,Demo Week 3,Demo Week 4,Demo Week 5")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean);
 
 const baseUrl = process.env.SUPABASE_URL;
 const secret = process.env.SHEET_SYNC_SECRET;
-if (!csvPath || !baseUrl || !secret) {
-  console.error("Usage: SUPABASE_URL=... SHEET_SYNC_SECRET=... node seed-demo-weeks.mjs <riders.csv> [--weeks 5] [--end YYYY-MM-DD]");
-  process.exit(1);
-}
-if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate) || !(weekCount >= 1)) {
-  console.error("--end must be YYYY-MM-DD and --weeks must be at least 1.");
+if (!csvPath || !baseUrl || !secret || weekNames.length === 0) {
+  console.error('Usage: SUPABASE_URL=... SHEET_SYNC_SECRET=... node seed-demo-weeks.mjs <riders.csv> [--weeks "Demo Week 1,Demo Week 2"]');
   process.exit(1);
 }
 
@@ -121,27 +120,32 @@ const shiftDate = (isoDate, days) => {
   return date.toISOString().slice(0, 10);
 };
 
-const weekDates = Array.from({ length: weekCount }, (_, index) =>
-  shiftDate(endDate, -7 * (weekCount - 1 - index)),
-);
+// Sent with every upload. The week name decides the week, so this date is only a required field.
+const uploadDate = new Date().toISOString().slice(0, 10);
 
-const post = async (dataset, uploadDate, rows) => {
+const post = async (dataset, weekName, rows) => {
   const response = await fetch(`${baseUrl}/functions/v1/sheet-sync`, {
     method: "POST",
     headers: { "x-sync-secret": secret, "Content-Type": "application/json" },
-    body: JSON.stringify({ dataset, upload_date: uploadDate, file_name: "seed-demo-weeks.mjs", rows }),
+    body: JSON.stringify({
+      dataset,
+      upload_date: uploadDate,
+      week_name: weekName,
+      file_name: "seed-demo-weeks.mjs",
+      rows,
+    }),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`${dataset} ${uploadDate}: ${body.error ?? response.statusText}`);
+  if (!response.ok) throw new Error(`${dataset} ${weekName}: ${body.error ?? response.statusText}`);
   return body;
 };
 
 // Riders first, so every driver exists before the weekly tabs reference them.
 const ridersPayload = activeRiders.map(({ status, ...rider }) => rider);
-const ridersResult = await post("riders", weekDates[0], ridersPayload);
+const ridersResult = await post("riders", null, ridersPayload);
 console.log(`riders: ${ridersResult.message ?? JSON.stringify(ridersResult)}`);
 
-for (const uploadDate of weekDates) {
+for (const weekName of weekNames) {
   const performance = [];
   const payments = [];
   const incidents = [];
@@ -192,7 +196,7 @@ for (const uploadDate of weekDates) {
         driver_email: rider.driver_email,
         driver_name: rider.driver_name,
         incident_category: INCIDENT_CATEGORIES[Math.floor(random() * INCIDENT_CATEGORIES.length)],
-        detail_account: `Demo incident for ${uploadDate}`,
+        detail_account: `Demo incident for ${weekName}`,
       });
     }
   }
@@ -203,9 +207,9 @@ for (const uploadDate of weekDates) {
     ["incidents", incidents],
   ]) {
     if (rows.length === 0) continue;
-    const result = await post(dataset, uploadDate, rows);
-    console.log(`${uploadDate} ${dataset}: ${rows.length} rows (${result.message ?? JSON.stringify(result)})`);
+    const result = await post(dataset, weekName, rows);
+    console.log(`${weekName} ${dataset}: ${rows.length} rows (${result.message ?? JSON.stringify(result)})`);
   }
 }
 
-console.log(`Done. Loaded ${weekCount} weeks: ${weekDates.join(", ")}.`);
+console.log(`Done. Loaded ${weekNames.length} weeks: ${weekNames.join(", ")}.`);

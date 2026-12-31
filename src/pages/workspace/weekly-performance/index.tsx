@@ -15,6 +15,7 @@ import {
   Tag,
   Typography,
   message,
+  theme,
 } from "antd";
 import type { TableColumnsType } from "antd";
 import { supabaseClient } from "../../../providers/supabase-client";
@@ -114,7 +115,7 @@ const toRecord = (
     acceptance: toPercent(row.acceptance_rate),
     cancellation: toPercent(row.cancellation_rate),
     completion: toPercent(row.completion_rate),
-    co: toNumber(row.co),
+    co: toPercent(row.co),
     hoursOnline: toNumber(row.hours_online),
     earnings: toNumber(row.total_earnings),
   };
@@ -221,10 +222,7 @@ const columns: TableColumnsType<RiderRecord> = [
     title: "C/O",
     dataIndex: "co",
     key: "co",
-    render: (value: number | null) =>
-      value === null
-        ? "—"
-        : value.toLocaleString("en-US", { maximumFractionDigits: 2 }),
+    render: renderPercent,
   },
   {
     title: "Total earnings",
@@ -235,6 +233,7 @@ const columns: TableColumnsType<RiderRecord> = [
 ];
 
 export const WeeklyPerformancePage = () => {
+  const { token } = theme.useToken();
   const navigate = useNavigate();
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [weekIndex, setWeekIndex] = useState(0);
@@ -379,8 +378,8 @@ export const WeeklyPerformancePage = () => {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 12,
-            background: "#fff",
-            border: "1px solid #f0f0f0",
+            background: token.colorBgContainer,
+            border: `1px solid ${token.colorBorderSecondary}`,
             borderRadius: 12,
             padding: "12px 16px",
           }}
@@ -457,6 +456,11 @@ export const WeeklyPerformancePage = () => {
             locale={{ emptyText: "No performance records for this week." }}
             pagination={{ pageSize: 10, showSizeChanger: false }}
             scroll={{ x: "max-content" }}
+            onRow={(record) => ({
+              onClick: () =>
+                navigate(`/riders/${encodeURIComponent(record.driverEmail)}`),
+              style: { cursor: "pointer" },
+            })}
           />
         </Space>
       </Card>

@@ -12,8 +12,9 @@
  * The other tabs are synced in sheet order. If Riders fails, the others are skipped.
  *
  * Each sync sends every data tab with today's date (in the spreadsheet's time
- * zone). Supabase uses that date to find the week it belongs to. Riders skips
- * emails it already has. Performance rows are updated in place; payments and
+ * zone). A tab with a Week column (matching the week name in the app, e.g.
+ * "Week 52") is linked to that week by name; a tab without one uses the date to
+ * find its week. Riders skips emails it already has. Performance rows are updated in place; payments and
  * incidents are replaced for the week. Rows deleted from the sheet are removed.
  * Errors show on the Data feed page of the app.
  *
@@ -161,7 +162,24 @@ const todayInSpreadsheetZone_ = () => {
   return Utilities.formatDate(new Date(), spreadsheet.getSpreadsheetTimeZone(), "yyyy-MM-dd");
 };
 
-const postSnapshot_ = (url, secret, dataset, sheetName, uploadDate, rows) => {
+// The tab's Week column names the week its rows belong to. One tab holds one week.
+// Returns null when the tab has no Week column, so the function falls back to the date.
+const readWeekName_ = (values, sheetName) => {
+  const index = headersOf_(values).indexOf("week");
+  if (index < 0) return null;
+  const names = new Set();
+  for (const line of values.slice(1)) {
+    const name = String(line[index] ?? "").trim();
+    if (name) names.add(name);
+  }
+  if (names.size === 0) throw new Error(`${sheetName}: the Week column is empty`);
+  if (names.size > 1) {
+    throw new Error(`${sheetName}: the Week column has more than one week (${[...names].join(", ")}). Keep one week per tab.`);
+  }
+  return [...names][0];
+};
+
+const postSnapshot_ = (url, secret, dataset, sheetName, uploadDate, weekName, rows) => {
   const response = UrlFetchApp.fetch(url, {
     method: "post",
     contentType: "application/json",
@@ -169,6 +187,7 @@ const postSnapshot_ = (url, secret, dataset, sheetName, uploadDate, rows) => {
     payload: JSON.stringify({
       dataset,
       upload_date: uploadDate,
+      week_name: weekName,
       file_name: `${SpreadsheetApp.getActiveSpreadsheet().getName()} / ${sheetName}`,
       rows,
     }),
@@ -244,9 +263,11 @@ function syncAllWeeks() {
 
   for (const { dataset, sheetName, values } of ordered) {
     let rows;
+    let weekName;
     try {
       rows = readDataset_(values, dataset, sheetName);
       if (rows.length === 0) throw new Error(`${sheetName}: no rows (blank tabs are not synced)`);
+      weekName = dataset === "riders" ? null : readWeekName_(values, sheetName);
     } catch (error) {
       fail(dataset, sheetName, error.message);
       if (dataset === "riders") {
@@ -257,7 +278,7 @@ function syncAllWeeks() {
     }
 
     try {
-      const result = postSnapshot_(url, secret, dataset, sheetName, uploadDate, rows);
+      const result = postSnapshot_(url, secret, dataset, sheetName, uploadDate, weekName, rows);
       summaries.push(
         dataset === "riders"
           ? `${sheetName} (riders): ${result.message}`

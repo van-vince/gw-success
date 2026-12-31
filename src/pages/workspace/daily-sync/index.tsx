@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { CopyOutlined, PlusOutlined, PrinterOutlined } from "@ant-design/icons";
-import { Button, Card, Space, Typography, message } from "antd";
+import { Button, Card, Space, Typography, message, theme } from "antd";
 import { supabaseClient } from "../../../providers/supabase-client";
 import { WeekPicker } from "../week-picker";
 
@@ -68,6 +68,7 @@ const fetchWeekSummary = async (weekId: string): Promise<WeekSummary> => {
 };
 
 export const DailySyncPage = () => {
+  const { token } = theme.useToken();
   const navigate = useNavigate();
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [weekIndex, setWeekIndex] = useState(0);
@@ -215,8 +216,8 @@ export const DailySyncPage = () => {
             display: "flex",
             flexDirection: "column",
             gap: 8,
-            background: "#fff",
-            border: "1px solid #f0f0f0",
+            background: token.colorBgContainer,
+            border: `1px solid ${token.colorBorderSecondary}`,
             borderRadius: 12,
             padding: "12px 16px",
           }}
@@ -273,7 +274,7 @@ export const DailySyncPage = () => {
               <div
                 key={stat.label}
                 style={{
-                  border: "1px solid #f0f0f0",
+                  border: `1px solid ${token.colorBorderSecondary}`,
                   borderRadius: 12,
                   padding: "12px 16px",
                 }}

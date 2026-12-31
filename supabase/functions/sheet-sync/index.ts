@@ -317,7 +317,7 @@ const handleSync = async (request: Request, admin) => {
     return response({ logged: true });
   }
 
-  // The upload date decides the week. Sync never creates weeks.
+  // The week is named by the sheet's Week column (week_name); the upload date is the fallback. Sync never creates weeks.
   const uploadDate = payload?.upload_date
     ? String(payload.upload_date)
     : new Date().toISOString().slice(0, 10);
@@ -343,12 +343,16 @@ const handleSync = async (request: Request, admin) => {
   // Riders have no week: new emails are added, existing ones are left alone.
   if (dataset === "riders") return syncRiders(rows, admin);
 
-  // 1. Find the week whose date range contains the upload date.
-  const { data: matchingWeeks, error: weekError } = await admin
-    .from("weeks")
-    .select("id, week_number")
-    .lte("start_date", uploadDate)
-    .gte("end_date", uploadDate);
+  // 1. Find the week. A week name (the sheet's Week column) wins; without one,
+  // fall back to the week whose date range contains the upload date.
+  const weekName = String(payload?.week_name ?? "").trim();
+  let weekQuery = admin.from("weeks").select("id, week_number");
+  weekQuery = weekName
+    ? weekQuery.eq("week_number", weekName)
+    : weekQuery
+        .lte("start_date", uploadDate)
+        .gte("end_date", uploadDate);
+  const { data: matchingWeeks, error: weekError } = await weekQuery;
   if (weekError)
     return response(
       { error: `Unable to load weeks: ${weekError.message}` },
@@ -356,7 +360,11 @@ const handleSync = async (request: Request, admin) => {
     );
   if (!matchingWeeks || matchingWeeks.length === 0) {
     return response(
-      { error: `No week covers ${uploadDate}. Create the week first.` },
+      {
+        error: weekName
+          ? `No week named "${weekName}". Create the week first.`
+          : `No week covers ${uploadDate}. Create the week first.`,
+      },
       400
     );
   }

@@ -14,8 +14,9 @@ import {
 } from "@ant-design/icons";
 import { Layout, Menu, Typography } from "antd";
 import type { MenuProps } from "antd";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { ColorModeContext } from "../../contexts/color-mode";
 import "./sidebar.css";
 
 const { Sider } = Layout;
@@ -55,12 +56,13 @@ const navigationSections = [
 ];
 
 export const GreenSidebar = () => {
+  const { mode } = useContext(ColorModeContext);
   const [isOpen, setIsOpen] = useState(true);
   const navigate = useNavigate();
   const location = useLocation();
   const selectedKey = location.pathname;
   const activeSection = navigationSections.find((section) =>
-    section.children.some((item) => item.key === selectedKey),
+    section.children.some((item) => item.key === selectedKey)
   )?.key;
 
   const handleMenuClick: MenuProps["onClick"] = ({ key }) => {
@@ -71,7 +73,9 @@ export const GreenSidebar = () => {
 
   return (
     <Sider
-      className="green-sidebar"
+      className={`green-sidebar${
+        mode === "dark" ? " green-sidebar--dark" : ""
+      }`}
       width={isOpen ? 320 : 64}
       theme="light"
       breakpoint="lg"
@@ -80,11 +84,7 @@ export const GreenSidebar = () => {
       <div className={`green-sidebar__layout${isOpen ? "" : " is-collapsed"}`}>
         <aside className="green-sidebar__rail" aria-label="Main sections">
           <div className="green-sidebar__mark" aria-label="Performance tracker">
-            <img
-              src="/logo.png"
-              alt=""
-              className="green-sidebar__logo"
-            />
+            <img src="/logo.png" alt="" className="green-sidebar__logo" />
           </div>
           <div className="green-sidebar__rail-nav">
             {navigationSections.map((section) => (

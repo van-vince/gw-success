@@ -9,6 +9,15 @@
   border-right: 1px solid #245531;
 }
 
+.green-sidebar--dark.ant-layout-sider {
+  background: #06200f;
+  border-right-color: #0f2a17;
+}
+
+.green-sidebar--dark .green-sidebar__layout {
+  background: #082413;
+}
+
 .green-sidebar__layout {
   display: flex;
   height: 100%;

@@ -1,4 +1,4 @@
-import { Button, Typography } from "antd";
+import { Button, Typography, theme } from "antd";
 import { LeftOutlined, RightOutlined } from "@ant-design/icons";
 
 const { Text } = Typography;
@@ -16,54 +16,57 @@ export const formatGhs = (value: number) =>
   })}`;
 
 // Options are ordered newest first, so "previous" moves to a higher index.
-export const WeekPicker = ({ options, index, onChange }: WeekPickerProps) => (
-  <div
-    style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-      background: "#fff",
-      border: "1px solid #f0f0f0",
-      borderRadius: 12,
-      padding: "12px 16px",
-    }}
-  >
-    <div style={{ minWidth: 0 }}>
-      <Text type="secondary" style={{ fontSize: 12, letterSpacing: 0.5 }}>
-        SELECTED WEEK
-      </Text>
-      <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.3 }}>
-        {options[index]}
-      </div>
-    </div>
+export const WeekPicker = ({ options, index, onChange }: WeekPickerProps) => {
+  const { token } = theme.useToken();
+  return (
     <div
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 4,
-        padding: 4,
-        background: "#f5f5f5",
-        borderRadius: 999,
-        flexShrink: 0,
+        justifyContent: "space-between",
+        gap: 12,
+        background: token.colorBgContainer,
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: 12,
+        padding: "12px 16px",
       }}
     >
-      <Button
-        type="text"
-        shape="circle"
-        icon={<LeftOutlined />}
-        disabled={index >= options.length - 1}
-        onClick={() => onChange(index + 1)}
-        aria-label="Previous week"
-      />
-      <Button
-        type="text"
-        shape="circle"
-        icon={<RightOutlined />}
-        disabled={index === 0}
-        onClick={() => onChange(index - 1)}
-        aria-label="Next week"
-      />
+      <div style={{ minWidth: 0 }}>
+        <Text type="secondary" style={{ fontSize: 12, letterSpacing: 0.5 }}>
+          SELECTED WEEK
+        </Text>
+        <div style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.3 }}>
+          {options[index]}
+        </div>
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          padding: 4,
+          background: token.colorFillTertiary,
+          borderRadius: 999,
+          flexShrink: 0,
+        }}
+      >
+        <Button
+          type="text"
+          shape="circle"
+          icon={<LeftOutlined />}
+          disabled={index >= options.length - 1}
+          onClick={() => onChange(index + 1)}
+          aria-label="Previous week"
+        />
+        <Button
+          type="text"
+          shape="circle"
+          icon={<RightOutlined />}
+          disabled={index === 0}
+          onClick={() => onChange(index - 1)}
+          aria-label="Next week"
+        />
+      </div>
     </div>
-  </div>
-);
+  );
+};

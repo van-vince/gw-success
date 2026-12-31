@@ -396,6 +396,11 @@ export const RidersPage = () => {
             locale={{ emptyText: "No riders found." }}
             pagination={{ pageSize: 10, showSizeChanger: false }}
             scroll={{ x: "max-content" }}
+            onRow={(record) => ({
+              onClick: () =>
+                navigate(`/riders/${encodeURIComponent(record.email)}`),
+              style: { cursor: "pointer" },
+            })}
           />
         </Space>
       </Card>
