@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   DownloadOutlined,
   PlusOutlined,
@@ -231,36 +232,25 @@ const columns: TableColumnsType<RosterRider> = [
   },
 ];
 
+const EMPTY_RIDERS: RosterRider[] = [];
+
 export const RidersPage = () => {
   const navigate = useNavigate();
-  const [riders, setRiders] = useState<RosterRider[]>([]);
-  const [latestWeek, setLatestWeek] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const rosterQuery = useQuery({
+    queryKey: ["roster"],
+    queryFn: fetchRosterData,
+  });
+  const riders = rosterQuery.data?.riders ?? EMPTY_RIDERS;
+  const latestWeek = rosterQuery.data?.latestWeek ?? null;
+  const loading = rosterQuery.isPending;
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const data = await fetchRosterData();
-        if (cancelled) return;
-        setRiders(data.riders);
-        setLatestWeek(data.latestWeek);
-      } catch (error) {
-        if (!cancelled) {
-          message.error(`Unable to load riders: ${(error as Error).message}`);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (rosterQuery.error) {
+      message.error(`Unable to load riders: ${rosterQuery.error.message}`);
+    }
+  }, [rosterQuery.error]);
 
   const stats = useMemo(
     () => [

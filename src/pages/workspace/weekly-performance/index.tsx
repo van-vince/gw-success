@@ -1,3 +1,4 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -18,6 +19,7 @@ import {
   theme,
 } from "antd";
 import type { TableColumnsType } from "antd";
+import { fetchWeeks } from "../../../providers/queries";
 import { supabaseClient } from "../../../providers/supabase-client";
 import { WeekPicker, formatGhs } from "../week-picker";
 
@@ -27,13 +29,6 @@ const PAGE_SIZE = 500;
 const LOW_ACCEPTANCE_THRESHOLD = 80;
 const PERFORMANCE_SELECT =
   "id, driver_email, trips_taken, acceptance_rate, cancellation_rate, completion_rate, co, hours_online, total_earnings, riders(driver_name)";
-
-type Week = {
-  id: string;
-  week_number: string;
-  start_date: string;
-  end_date: string;
-};
 
 type PerformanceRow = {
   id: string;
@@ -232,63 +227,49 @@ const columns: TableColumnsType<RiderRecord> = [
   },
 ];
 
+const EMPTY_RECORDS: RiderRecord[] = [];
+
 export const WeeklyPerformancePage = () => {
   const { token } = theme.useToken();
   const navigate = useNavigate();
-  const [weeks, setWeeks] = useState<Week[]>([]);
+  const weeksQuery = useQuery({ queryKey: ["weeks"], queryFn: fetchWeeks });
+  const weeks = useMemo(() => weeksQuery.data ?? [], [weeksQuery.data]);
   const [weekIndex, setWeekIndex] = useState(0);
-  const [records, setRecords] = useState<RiderRecord[]>([]);
-  const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    const loadWeeks = async () => {
-      const { data, error } = await supabaseClient
-        .from("weeks")
-        .select("id, week_number, start_date, end_date")
-        .order("start_date", { ascending: false });
-      if (error) {
-        message.error(error.message);
-        return;
-      }
-      setWeeks((data ?? []) as Week[]);
-    };
-    void loadWeeks();
-  }, []);
+    if (weeksQuery.error) message.error(weeksQuery.error.message);
+  }, [weeksQuery.error]);
 
   // weeks are sorted newest first, so the previous week is the next index.
   const selectedWeekId = weeks[weekIndex]?.id;
   const previousWeekId = weeks[weekIndex + 1]?.id;
 
+  const recordsQuery = useQuery({
+    queryKey: ["weekly-performance", selectedWeekId, previousWeekId],
+    queryFn: async () => {
+      const [current, previous] = await Promise.all([
+        fetchWeekRows(selectedWeekId!),
+        previousWeekId ? fetchWeekRows(previousWeekId) : Promise.resolve([]),
+      ]);
+      const previousTrips = new Map(
+        previous.map((row) => [row.driver_email, toNumber(row.trips_taken)])
+      );
+      return current.map((row) =>
+        toRecord(row, previousTrips.get(row.driver_email) ?? null)
+      );
+    },
+    enabled: Boolean(selectedWeekId),
+    // Keeps the previous week's table on screen while the next one loads.
+    placeholderData: keepPreviousData,
+  });
+  const records = recordsQuery.data ?? EMPTY_RECORDS;
+  const loading = Boolean(selectedWeekId) && recordsQuery.isPending;
+
   useEffect(() => {
-    const loadRecords = async () => {
-      if (!selectedWeekId) {
-        setRecords([]);
-        return;
-      }
-      setLoading(true);
-      try {
-        const [current, previous] = await Promise.all([
-          fetchWeekRows(selectedWeekId),
-          previousWeekId ? fetchWeekRows(previousWeekId) : Promise.resolve([]),
-        ]);
-        const previousTrips = new Map(
-          previous.map((row) => [row.driver_email, toNumber(row.trips_taken)])
-        );
-        setRecords(
-          current.map((row) =>
-            toRecord(row, previousTrips.get(row.driver_email) ?? null)
-          )
-        );
-      } catch (error) {
-        message.error((error as Error).message);
-      } finally {
-        setLoading(false);
-      }
-    };
-    void loadRecords();
-  }, [selectedWeekId, previousWeekId]);
+    if (recordsQuery.error) message.error(recordsQuery.error.message);
+  }, [recordsQuery.error]);
 
   const visibleRecords = useMemo(() => {
     const term = search.trim().toLowerCase();

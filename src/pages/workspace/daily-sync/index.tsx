@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CopyOutlined, PlusOutlined, PrinterOutlined } from "@ant-design/icons";
 import { Button, Card, Space, Typography, message, theme } from "antd";
+import { fetchWeeks } from "../../../providers/queries";
 import { supabaseClient } from "../../../providers/supabase-client";
 import { WeekPicker } from "../week-picker";
 
@@ -14,13 +16,6 @@ const formatNumber = (value: number) => value.toLocaleString("en-US");
 
 const formatSigned = (value: number) =>
   `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
-
-type Week = {
-  id: string;
-  week_number: string;
-  start_date: string;
-  end_date: string;
-};
 
 type PerformanceRow = {
   trips_taken: number | string | null;
@@ -70,63 +65,42 @@ const fetchWeekSummary = async (weekId: string): Promise<WeekSummary> => {
 export const DailySyncPage = () => {
   const { token } = theme.useToken();
   const navigate = useNavigate();
-  const [weeks, setWeeks] = useState<Week[]>([]);
+  const weeksQuery = useQuery({ queryKey: ["weeks"], queryFn: fetchWeeks });
+  const weeks = useMemo(() => weeksQuery.data ?? [], [weeksQuery.data]);
   const [weekIndex, setWeekIndex] = useState(0);
-  const [current, setCurrent] = useState<WeekSummary | null>(null);
-  const [previous, setPrevious] = useState<WeekSummary | null>(null);
+
+  useEffect(() => {
+    if (weeksQuery.error) {
+      message.error(`Unable to load weeks: ${weeksQuery.error.message}`);
+    }
+  }, [weeksQuery.error]);
 
   const week = weeks[weekIndex];
   const previousWeek = weeks[weekIndex + 1];
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadWeeks = async () => {
-      const { data, error } = await supabaseClient
-        .from("weeks")
-        .select("id, week_number, start_date, end_date")
-        .order("start_date", { ascending: false });
-      if (cancelled) return;
-      if (error) {
-        message.error(`Unable to load weeks: ${error.message}`);
-        return;
-      }
-      setWeeks((data ?? []) as Week[]);
-    };
-    void loadWeeks();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const summariesQuery = useQuery({
+    queryKey: ["daily-sync", week?.id, previousWeek?.id],
+    queryFn: async () => {
+      const [currentSummary, previousSummary] = await Promise.all([
+        fetchWeekSummary(week!.id),
+        previousWeek ? fetchWeekSummary(previousWeek.id) : null,
+      ]);
+      return { current: currentSummary, previous: previousSummary };
+    },
+    enabled: Boolean(week),
+    // Keeps the previous week on screen while the next one loads.
+    placeholderData: keepPreviousData,
+  });
+  const current = summariesQuery.data?.current ?? null;
+  const previous = summariesQuery.data?.previous ?? null;
 
   useEffect(() => {
-    let cancelled = false;
-    const loadSummaries = async () => {
-      if (!week) {
-        setCurrent(null);
-        setPrevious(null);
-        return;
-      }
-      try {
-        const [currentSummary, previousSummary] = await Promise.all([
-          fetchWeekSummary(week.id),
-          previousWeek ? fetchWeekSummary(previousWeek.id) : null,
-        ]);
-        if (cancelled) return;
-        setCurrent(currentSummary);
-        setPrevious(previousSummary);
-      } catch (error) {
-        if (!cancelled) {
-          message.error(
-            `Unable to load performance: ${(error as Error).message}`
-          );
-        }
-      }
-    };
-    void loadSummaries();
-    return () => {
-      cancelled = true;
-    };
-  }, [week, previousWeek]);
+    if (summariesQuery.error) {
+      message.error(
+        `Unable to load performance: ${(summariesQuery.error as Error).message}`
+      );
+    }
+  }, [summariesQuery.error]);
 
   const tripChange =
     current && previous && previous.trips > 0

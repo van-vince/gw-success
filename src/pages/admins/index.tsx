@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { DeleteOutlined, UserAddOutlined } from "@ant-design/icons";
 import {
   Alert,
@@ -26,6 +27,7 @@ type AppUser = {
   created_at: string;
 };
 type InviteForm = { email: string };
+const EMPTY_USERS: AppUser[] = [];
 
 const getErrorMessage = (error: unknown) => {
   if (
@@ -50,54 +52,64 @@ const getErrorMessage = (error: unknown) => {
   return "Unknown error.";
 };
 
+type AdminUsersData = {
+  redirectToLogin?: boolean;
+  currentUserId?: string;
+  users: AppUser[];
+  accessError?: string;
+};
+
+const fetchAdminUsers = async (): Promise<AdminUsersData> => {
+  const { data: authData, error: authError } =
+    await supabaseClient.auth.getUser();
+  if (authError || !authData.user) {
+    return { redirectToLogin: true, users: [] };
+  }
+  const currentUserId = authData.user.id;
+  const { data: profile, error: profileError } = await supabaseClient
+    .from("users")
+    .select("role")
+    .eq("id", currentUserId)
+    .maybeSingle();
+  if (profileError) throw profileError;
+  if (profile?.role !== "admin") {
+    return {
+      currentUserId,
+      users: [],
+      accessError: "Administrator access is required to manage users.",
+    };
+  }
+  const { data, error } = await supabaseClient
+    .from("users")
+    .select("id, email, role, created_at")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return { currentUserId, users: (data ?? []) as AppUser[] };
+};
+
 export const AdminsPage = () => {
   const navigate = useNavigate();
   const [notify, contextHolder] = message.useMessage();
   const [form] = Form.useForm<InviteForm>();
-  const [users, setUsers] = useState<AppUser[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<string>();
-  const [loading, setLoading] = useState(true);
+  const usersQuery = useQuery({
+    queryKey: ["admin-users"],
+    queryFn: fetchAdminUsers,
+  });
+  const usersData = usersQuery.data;
+  const users = usersData?.users ?? EMPTY_USERS;
+  const currentUserId = usersData?.currentUserId;
+  const loading = usersQuery.isPending;
+  const accessError =
+    usersData?.accessError ??
+    (usersQuery.error ? getErrorMessage(usersQuery.error) : undefined);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string>();
-  const [accessError, setAccessError] = useState<string>();
-
-  const loadUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const { data: authData, error: authError } =
-        await supabaseClient.auth.getUser();
-      if (authError || !authData.user) {
-        navigate("/login", { replace: true });
-        return;
-      }
-      setCurrentUserId(authData.user.id);
-      const { data: profile, error: profileError } = await supabaseClient
-        .from("users")
-        .select("role")
-        .eq("id", authData.user.id)
-        .maybeSingle();
-      if (profileError) throw profileError;
-      if (profile?.role !== "admin") {
-        setAccessError("Administrator access is required to manage users.");
-        return;
-      }
-      const { data, error } = await supabaseClient
-        .from("users")
-        .select("id, email, role, created_at")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      setUsers((data ?? []) as AppUser[]);
-      setAccessError(undefined);
-    } catch (error) {
-      setAccessError(getErrorMessage(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [navigate]);
 
   useEffect(() => {
-    void loadUsers();
-  }, [loadUsers]);
+    if (usersData?.redirectToLogin) navigate("/login", { replace: true });
+  }, [usersData, navigate]);
+
+  const loadUsers = usersQuery.refetch;
 
   const sendInvite = async (values: InviteForm) => {
     setSaving(true);
@@ -106,7 +118,7 @@ export const AdminsPage = () => {
         "admin-users",
         {
           body: { action: "invite", email: values.email.trim().toLowerCase() },
-        },
+        }
       );
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
@@ -129,7 +141,7 @@ export const AdminsPage = () => {
         "admin-users",
         {
           body: { action: "remove", userId: user.id },
-        },
+        }
       );
       if (error) throw error;
       if (data?.error) throw new Error(data.error);

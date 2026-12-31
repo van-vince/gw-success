@@ -17,12 +17,14 @@ import routerProvider, {
 } from "@refinedev/react-router";
 import { liveProvider } from "@refinedev/supabase";
 import { App as AntdApp, Spin } from "antd";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
 import { GreenSidebar, Header } from "./components";
 import { ColorModeContextProvider } from "./contexts/color-mode";
 import authProvider from "./providers/auth";
 import { dataProvider } from "./providers/data";
+import { prefetchOverview } from "./providers/overview-data";
+import { queryClient } from "./providers/query-client";
 import { supabaseClient } from "./providers/supabase-client";
 import { AcceptInvite } from "./pages/auth/accept-invite";
 import { ForgotPassword } from "./pages/auth/forgot-password";
@@ -66,6 +68,14 @@ const SettingsPage = lazy(() =>
 const AdminsPage = lazy(() =>
   import("./pages/admins").then((m) => ({ default: m.AdminsPage }))
 );
+
+// Runs once after sign-in so the Overview data is already cached on first visit.
+function PrefetchOverview() {
+  useEffect(() => {
+    void prefetchOverview(queryClient);
+  }, []);
+  return null;
+}
 
 function App() {
   return (
@@ -132,6 +142,7 @@ function App() {
                 warnWhenUnsavedChanges: true,
                 projectId: "5cbjLg-TimkeQ-gok04Z",
                 disableTelemetry: true,
+                reactQuery: { clientConfig: queryClient },
               }}
             >
               <Routes>
@@ -145,6 +156,7 @@ function App() {
                         Header={Header}
                         Sider={() => <GreenSidebar />}
                       >
+                        <PrefetchOverview />
                         <Suspense fallback={<Spin size="large" />}>
                           <Outlet />
                         </Suspense>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftOutlined } from "@ant-design/icons";
 import { Button, Card, Empty, Select, Space, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
@@ -75,99 +76,104 @@ const sum = (values: Array<number | null>) =>
 const formatPercent = (value: number | null) =>
   value === null ? "—" : `${value.toFixed(1)}%`;
 
+const EMPTY_WEEKS: Week[] = [];
+const EMPTY_PERFORMANCE: PerformanceRow[] = [];
+const EMPTY_PAYMENTS: PaymentRow[] = [];
+const EMPTY_INCIDENTS: IncidentRow[] = [];
+
+type RiderData = {
+  profile: RiderProfile;
+  weeks: Week[];
+  performance: PerformanceRow[];
+  payments: PaymentRow[];
+  incidents: IncidentRow[];
+  defaultWeekIds: string[];
+};
+
+const fetchRiderData = async (driverEmail: string): Promise<RiderData> => {
+  const [riderRes, weeksRes, perfRes, payRes, incRes] = await Promise.all([
+    supabaseClient
+      .from("riders")
+      .select("driver_name, driver_email, mobile")
+      .eq("driver_email", driverEmail)
+      .maybeSingle(),
+    supabaseClient
+      .from("weeks")
+      .select("id, week_number, start_date")
+      .order("start_date", { ascending: true }),
+    supabaseClient
+      .from("performance_records")
+      .select(
+        "week_id, trips_taken, acceptance_rate, completion_rate, cancellation_rate, total_earnings, hours_online"
+      )
+      .eq("driver_email", driverEmail),
+    supabaseClient
+      .from("payment_records")
+      .select("id, week_id, weekly_dept, total_dept, weekly_payment")
+      .eq("driver_email", driverEmail),
+    supabaseClient
+      .from("incident_records")
+      .select("id, week_id, incident_category, detail_account")
+      .eq("driver_email", driverEmail),
+  ]);
+  for (const res of [riderRes, weeksRes, perfRes, payRes, incRes]) {
+    if (res.error) throw res.error;
+  }
+
+  const perfRows = (perfRes.data ?? []) as PerformanceRow[];
+  const payRows = (payRes.data ?? []) as PaymentRow[];
+  const incRows = (incRes.data ?? []) as IncidentRow[];
+  const riderWeekIds = new Set([
+    ...perfRows.map((r) => r.week_id),
+    ...payRows.map((r) => r.week_id),
+    ...incRows.map((r) => r.week_id),
+  ]);
+  const allWeeks = (weeksRes.data ?? []) as Week[];
+
+  return {
+    profile: (riderRes.data as RiderProfile | null) ?? {
+      driver_name: driverEmail,
+      driver_email: driverEmail,
+      mobile: null,
+    },
+    weeks: allWeeks,
+    performance: perfRows,
+    payments: payRows,
+    incidents: incRows,
+    // Default to every week the rider has data for.
+    defaultWeekIds: allWeeks
+      .filter((w) => riderWeekIds.has(w.id))
+      .map((w) => w.id),
+  };
+};
+
 export const RiderShowPage = () => {
   const { driverEmail = "" } = useParams();
   const navigate = useNavigate();
 
-  const [profile, setProfile] = useState<RiderProfile | null>(null);
-  const [weeks, setWeeks] = useState<Week[]>([]);
-  const [performance, setPerformance] = useState<PerformanceRow[]>([]);
-  const [payments, setPayments] = useState<PaymentRow[]>([]);
-  const [incidents, setIncidents] = useState<IncidentRow[]>([]);
-  const [selectedWeekIds, setSelectedWeekIds] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const riderQuery = useQuery({
+    queryKey: ["rider", driverEmail],
+    queryFn: () => fetchRiderData(driverEmail),
+    enabled: Boolean(driverEmail),
+  });
+  const profile = riderQuery.data?.profile ?? null;
+  const weeks = riderQuery.data?.weeks ?? EMPTY_WEEKS;
+  const performance = riderQuery.data?.performance ?? EMPTY_PERFORMANCE;
+  const payments = riderQuery.data?.payments ?? EMPTY_PAYMENTS;
+  const incidents = riderQuery.data?.incidents ?? EMPTY_INCIDENTS;
+  const loading = riderQuery.isPending && Boolean(driverEmail);
+  const error = riderQuery.error ? riderQuery.error.message : null;
+
+  // Explicit week picks; null means "use the default" (every week with data).
+  const [weekSelection, setWeekSelection] = useState<string[] | null>(null);
+  const defaultWeekIds = riderQuery.data?.defaultWeekIds;
+  const selectedWeekIds = useMemo(
+    () => weekSelection ?? defaultWeekIds ?? [],
+    [weekSelection, defaultWeekIds]
+  );
 
   useEffect(() => {
-    if (!driverEmail) return;
-    let active = true;
-
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [riderRes, weeksRes, perfRes, payRes, incRes] = await Promise.all(
-          [
-            supabaseClient
-              .from("riders")
-              .select("driver_name, driver_email, mobile")
-              .eq("driver_email", driverEmail)
-              .maybeSingle(),
-            supabaseClient
-              .from("weeks")
-              .select("id, week_number, start_date")
-              .order("start_date", { ascending: true }),
-            supabaseClient
-              .from("performance_records")
-              .select(
-                "week_id, trips_taken, acceptance_rate, completion_rate, cancellation_rate, total_earnings, hours_online"
-              )
-              .eq("driver_email", driverEmail),
-            supabaseClient
-              .from("payment_records")
-              .select("id, week_id, weekly_dept, total_dept, weekly_payment")
-              .eq("driver_email", driverEmail),
-            supabaseClient
-              .from("incident_records")
-              .select("id, week_id, incident_category, detail_account")
-              .eq("driver_email", driverEmail),
-          ]
-        );
-        for (const res of [riderRes, weeksRes, perfRes, payRes, incRes]) {
-          if (res.error) throw res.error;
-        }
-
-        const perfRows = (perfRes.data ?? []) as PerformanceRow[];
-        const payRows = (payRes.data ?? []) as PaymentRow[];
-        const incRows = (incRes.data ?? []) as IncidentRow[];
-        const riderWeekIds = new Set([
-          ...perfRows.map((r) => r.week_id),
-          ...payRows.map((r) => r.week_id),
-          ...incRows.map((r) => r.week_id),
-        ]);
-        const allWeeks = (weeksRes.data ?? []) as Week[];
-
-        if (!active) return;
-        setProfile(
-          (riderRes.data as RiderProfile | null) ?? {
-            driver_name: driverEmail,
-            driver_email: driverEmail,
-            mobile: null,
-          }
-        );
-        setWeeks(allWeeks);
-        setPerformance(perfRows);
-        setPayments(payRows);
-        setIncidents(incRows);
-        // Default to every week the rider has data for.
-        setSelectedWeekIds(
-          allWeeks.filter((w) => riderWeekIds.has(w.id)).map((w) => w.id)
-        );
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error ? err.message : "Could not load rider."
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    void load();
-    return () => {
-      active = false;
-    };
+    setWeekSelection(null);
   }, [driverEmail]);
 
   const weekOrder = useMemo(
@@ -400,11 +406,11 @@ export const RiderShowPage = () => {
             style={{ minWidth: 360 }}
             placeholder="Select weeks"
             value={selectedWeekIds}
-            onChange={setSelectedWeekIds}
+            onChange={setWeekSelection}
             options={weekOptions}
             maxTagCount="responsive"
           />
-          <Button onClick={() => setSelectedWeekIds(weeks.map((w) => w.id))}>
+          <Button onClick={() => setWeekSelection(weeks.map((w) => w.id))}>
             All weeks
           </Button>
         </Space>

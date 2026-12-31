@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Key } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DeleteOutlined,
   PlusOutlined,
@@ -20,6 +21,7 @@ import {
   message,
 } from "antd";
 import type { TableColumnsType } from "antd";
+import { fetchWeeks } from "../../../providers/queries";
 import { supabaseClient } from "../../../providers/supabase-client";
 
 const { Title, Text, Paragraph } = Typography;
@@ -89,19 +91,91 @@ const getErrorMessage = (error: unknown) =>
     ? String((error as { message: unknown }).message)
     : "Unknown error.";
 
+const fetchBatches = async (): Promise<ImportRecord[]> => {
+  const [performanceResult, sheetResult] = await Promise.all([
+    supabaseClient
+      .from("performance_imports")
+      .select("id, week_id, file_name, row_count, source, imported_at")
+      .order("imported_at", { ascending: false }),
+    supabaseClient
+      .from("sheet_imports")
+      .select("id, week_id, dataset, file_name, row_count, imported_at")
+      .order("imported_at", { ascending: false }),
+  ]);
+  if (performanceResult.error || sheetResult.error) {
+    throw new Error(
+      `Unable to load batches: ${
+        performanceResult.error?.message ?? sheetResult.error?.message
+      }`
+    );
+  }
+  const performanceBatches: ImportRecord[] = (performanceResult.data ?? []).map(
+    (record) => ({
+      key: `performance_imports:${record.id}`,
+      id: record.id,
+      table: "performance_imports",
+      dataset: "performance",
+      week_id: record.week_id,
+      file_name: record.file_name,
+      row_count: record.row_count,
+      source: record.source,
+      imported_at: record.imported_at,
+    })
+  );
+  const sheetBatches: ImportRecord[] = (sheetResult.data ?? []).map(
+    (record) => ({
+      key: `sheet_imports:${record.id}`,
+      id: record.id,
+      table: "sheet_imports",
+      dataset: record.dataset as BatchDataset,
+      week_id: record.week_id,
+      file_name: record.file_name,
+      row_count: record.row_count,
+      source: "google_sheet",
+      imported_at: record.imported_at,
+    })
+  );
+  return [...performanceBatches, ...sheetBatches].sort((a, b) =>
+    b.imported_at.localeCompare(a.imported_at)
+  );
+};
+
+const fetchRuns = async (week?: WeekOption): Promise<SyncRun[]> => {
+  let query = supabaseClient
+    .from("sheet_sync_runs")
+    .select(
+      "id, created_at, dataset, file_name, upload_date, status, message, rows_received, rows_saved, rows_removed"
+    )
+    .order("created_at", { ascending: false })
+    .limit(200);
+  // Runs record the upload date, which decides the week they belong to.
+  if (week) {
+    query = query
+      .gte("upload_date", week.start_date)
+      .lte("upload_date", week.end_date);
+  }
+  const { data, error } = await query;
+  if (error) throw new Error(`Unable to load sync log: ${error.message}`);
+  return (data ?? []) as SyncRun[];
+};
+
 export const DataFeedPage = () => {
   const [notify, contextHolder] = message.useMessage();
-  const [weeks, setWeeks] = useState<WeekOption[]>([]);
-  const [imports, setImports] = useState<ImportRecord[]>([]);
+  const queryClient = useQueryClient();
+  const weeksQuery = useQuery({ queryKey: ["weeks"], queryFn: fetchWeeks });
+  const batchesQuery = useQuery({
+    queryKey: ["batches"],
+    queryFn: fetchBatches,
+  });
+  const weeks = useMemo(() => weeksQuery.data ?? [], [weeksQuery.data]);
+  const imports = useMemo(() => batchesQuery.data ?? [], [batchesQuery.data]);
+  const loading = weeksQuery.isFetching || batchesQuery.isFetching;
   const [weekFilter, setWeekFilter] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<Key[]>([]);
-  const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [weekModalOpen, setWeekModalOpen] = useState(false);
   const [creatingWeek, setCreatingWeek] = useState(false);
   const [weekForm] = Form.useForm<WeekForm>();
-  const [runs, setRuns] = useState<SyncRun[]>([]);
-  const [runsLoading, setRunsLoading] = useState(false);
   const [selectedRunIds, setSelectedRunIds] = useState<Key[]>([]);
   const [deletingRuns, setDeletingRuns] = useState(false);
 
@@ -115,29 +189,23 @@ export const DataFeedPage = () => {
     [weeks, weekFilter]
   );
 
-  const loadRuns = async () => {
-    setRunsLoading(true);
-    let query = supabaseClient
-      .from("sheet_sync_runs")
-      .select(
-        "id, created_at, dataset, file_name, upload_date, status, message, rows_received, rows_saved, rows_removed"
-      )
-      .order("created_at", { ascending: false })
-      .limit(200);
-    // Runs record the upload date, which decides the week they belong to.
-    if (selectedWeek) {
-      query = query
-        .gte("upload_date", selectedWeek.start_date)
-        .lte("upload_date", selectedWeek.end_date);
-    }
-    const { data, error } = await query;
-    if (error) {
-      notify.error({ content: `Unable to load sync log: ${error.message}` });
-    } else {
-      setRuns((data ?? []) as SyncRun[]);
-      setSelectedRunIds([]);
-    }
-    setRunsLoading(false);
+  const runsQuery = useQuery({
+    queryKey: ["sync-runs", selectedWeek?.id ?? "all"],
+    queryFn: () => fetchRuns(selectedWeek),
+  });
+  const runs = runsQuery.data ?? [];
+  const runsLoading = runsQuery.isFetching;
+
+  useEffect(() => {
+    const error = weeksQuery.error ?? batchesQuery.error ?? runsQuery.error;
+    if (error) notify.error({ content: error.message });
+  }, [weeksQuery.error, batchesQuery.error, runsQuery.error, notify]);
+
+  // Reloads every cached query, including other pages' data after a change.
+  const loadData = async () => {
+    setSelectedIds([]);
+    setSelectedRunIds([]);
+    await queryClient.invalidateQueries();
   };
 
   // Deletes sync log entries only; the imported batches are not changed.
@@ -156,85 +224,15 @@ export const DataFeedPage = () => {
           ids.length === 1 ? "y" : "ies"
         }.`,
       });
-      await loadRuns();
+      await loadData();
     }
     setDeletingRuns(false);
   };
 
+  // Selected sync log rows belong to the previous week, so clear them.
   useEffect(() => {
-    void loadRuns();
-    // Runs when the selected week changes; loadRuns reads it from this render.
+    setSelectedRunIds([]);
   }, [selectedWeek?.id]);
-
-  const loadData = async () => {
-    setLoading(true);
-    const [weeksResult, performanceResult, sheetResult] = await Promise.all([
-      supabaseClient
-        .from("weeks")
-        .select("id, week_number, start_date, end_date")
-        .order("start_date", { ascending: false }),
-      supabaseClient
-        .from("performance_imports")
-        .select("id, week_id, file_name, row_count, source, imported_at")
-        .order("imported_at", { ascending: false }),
-      supabaseClient
-        .from("sheet_imports")
-        .select("id, week_id, dataset, file_name, row_count, imported_at")
-        .order("imported_at", { ascending: false }),
-    ]);
-    if (weeksResult.error) {
-      notify.error({
-        content: `Unable to load weeks: ${weeksResult.error.message}`,
-      });
-    } else {
-      setWeeks((weeksResult.data ?? []) as WeekOption[]);
-    }
-    if (performanceResult.error || sheetResult.error) {
-      notify.error({
-        content: `Unable to load batches: ${
-          performanceResult.error?.message ?? sheetResult.error?.message
-        }`,
-      });
-    }
-    const performanceBatches: ImportRecord[] = (
-      performanceResult.data ?? []
-    ).map((record) => ({
-      key: `performance_imports:${record.id}`,
-      id: record.id,
-      table: "performance_imports",
-      dataset: "performance",
-      week_id: record.week_id,
-      file_name: record.file_name,
-      row_count: record.row_count,
-      source: record.source,
-      imported_at: record.imported_at,
-    }));
-    const sheetBatches: ImportRecord[] = (sheetResult.data ?? []).map(
-      (record) => ({
-        key: `sheet_imports:${record.id}`,
-        id: record.id,
-        table: "sheet_imports",
-        dataset: record.dataset as BatchDataset,
-        week_id: record.week_id,
-        file_name: record.file_name,
-        row_count: record.row_count,
-        source: "google_sheet",
-        imported_at: record.imported_at,
-      })
-    );
-    setImports(
-      [...performanceBatches, ...sheetBatches].sort((a, b) =>
-        b.imported_at.localeCompare(a.imported_at)
-      )
-    );
-    setSelectedIds([]);
-    setLoading(false);
-    void loadRuns();
-  };
-
-  useEffect(() => {
-    void loadData();
-  }, []);
 
   const visibleImports = useMemo(
     () =>
@@ -632,9 +630,7 @@ export const DataFeedPage = () => {
                     size="small"
                     icon={<DeleteOutlined />}
                     disabled={deletingRuns}
-                  >
-                   
-                  </Button>
+                  ></Button>
                 </Popconfirm>
               ),
             },

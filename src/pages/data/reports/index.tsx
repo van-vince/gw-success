@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { DownloadOutlined } from "@ant-design/icons";
 import {
   Button,
@@ -12,10 +13,13 @@ import {
   message,
 } from "antd";
 import type { TableColumnsType } from "antd";
+import { fetchWeeks } from "../../../providers/queries";
 import { supabaseClient } from "../../../providers/supabase-client";
 
 const { Title, Text } = Typography;
 const PAGE_SIZE = 500;
+const EMPTY_WEEKS: WeekRecord[] = [];
+const EMPTY_ROWS: ReportRow[] = [];
 
 type WeekRecord = {
   id: string;
@@ -131,7 +135,7 @@ const aggregateRows = (kind: ReportKind, rows: ReportRow[]) => {
           [
             ...String(existing[field] ?? "").split("\n"),
             ...String(row[field] ?? "").split("\n"),
-          ].filter(Boolean),
+          ].filter(Boolean)
         );
         existing[field] = [...values].join("\n");
       }
@@ -169,7 +173,7 @@ const enrichRows = async (rows: ReportRow[], weeks: WeekRecord[]) => {
           .trim()
           .toLowerCase();
         return email ? [email] : [];
-      }),
+      })
     ),
   ];
   const uuids = [
@@ -179,7 +183,7 @@ const enrichRows = async (rows: ReportRow[], weeks: WeekRecord[]) => {
           .trim()
           .toLowerCase();
         return uuid ? [uuid] : [];
-      }),
+      })
     ),
   ];
   const byEmail = new Map<
@@ -267,43 +271,35 @@ const TrackerTab = ({
   const [notify, contextHolder] = message.useMessage();
   const [selectedWeekIds, setSelectedWeekIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
-  const [rows, setRows] = useState<ReportRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string>();
   const [visibleCount, setVisibleCount] = useState(50);
 
   const selectedKey = selectedWeekIds.join(",");
+  const rowsQuery = useQuery({
+    queryKey: ["report-rows", kind, selectedKey],
+    queryFn: async () => {
+      if (selectedWeekIds.length === 0) return [];
+      const sourceRows = await fetchTableRows(kind, selectedWeekIds);
+      const enriched = await enrichRows(sourceRows, weeks);
+      return aggregateRows(kind, enriched);
+    },
+    // Keeps the previous table visible while a new selection loads.
+    placeholderData: keepPreviousData,
+  });
+  const rows: ReportRow[] = rowsQuery.data ?? EMPTY_ROWS;
+  const loading = rowsQuery.isFetching;
+  const loadError = rowsQuery.error
+    ? getErrorMessage(rowsQuery.error)
+    : undefined;
+
   useEffect(() => {
-    let cancelled = false;
-    const loadRows = async () => {
-      if (selectedWeekIds.length === 0) {
-        setRows([]);
-        setLoadError(undefined);
-        return;
-      }
-      setLoading(true);
-      setLoadError(undefined);
-      try {
-        const sourceRows = await fetchTableRows(kind, selectedWeekIds);
-        const enriched = await enrichRows(sourceRows, weeks);
-        if (!cancelled) setRows(aggregateRows(kind, enriched));
-      } catch (error) {
-        if (!cancelled) {
-          const detail = getErrorMessage(error);
-          setLoadError(detail);
-          notify.error({
-            content: `Unable to load ${kind} tracker: ${detail}`,
-          });
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    void loadRows();
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, selectedKey, weeks]);
+    if (rowsQuery.error) {
+      notify.error({
+        content: `Unable to load ${kind} tracker: ${getErrorMessage(
+          rowsQuery.error
+        )}`,
+      });
+    }
+  }, [rowsQuery.error, kind, notify]);
 
   useEffect(() => {
     setVisibleCount(50);
@@ -316,8 +312,8 @@ const TrackerTab = ({
       Object.values(row).some((value) =>
         String(value ?? "")
           .toLowerCase()
-          .includes(query),
-      ),
+          .includes(query)
+      )
     );
   }, [rows, search]);
 
@@ -422,7 +418,7 @@ const TrackerTab = ({
               visibleCount < filteredRows.length
             ) {
               setVisibleCount((count) =>
-                Math.min(count + 50, filteredRows.length),
+                Math.min(count + 50, filteredRows.length)
               );
             }
           }}
@@ -433,21 +429,10 @@ const TrackerTab = ({
 };
 
 export const ReportsPage = () => {
-  const [weeks, setWeeks] = useState<WeekRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    const loadWeeks = async () => {
-      const { data, error: queryError } = await supabaseClient
-        .from("weeks")
-        .select("id, week_number, start_date, end_date")
-        .order("start_date", { ascending: false });
-      if (queryError) setError(queryError.message);
-      else setWeeks((data ?? []) as WeekRecord[]);
-      setLoading(false);
-    };
-    void loadWeeks();
-  }, []);
+  const weeksQuery = useQuery({ queryKey: ["weeks"], queryFn: fetchWeeks });
+  const weeks = weeksQuery.data ?? EMPTY_WEEKS;
+  const loading = weeksQuery.isPending;
+  const error = weeksQuery.error?.message;
 
   return (
     <Space

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -18,7 +19,16 @@ import {
   message,
   theme,
 } from "antd";
-import { supabaseClient } from "../../../providers/supabase-client";
+import { fetchWeeks, type WeekRow } from "../../../providers/queries";
+import {
+  fetchWeekData,
+  loadTrendData,
+  overviewTrendKey,
+  MAX_TREND_WEEKS,
+  type IncidentRecord,
+  type PaymentRecord,
+  type PerformanceRecord,
+} from "../../../providers/overview-data";
 import {
   BarChart,
   DoughnutChart,
@@ -28,46 +38,9 @@ import {
 
 const { Title, Text } = Typography;
 
-const PAGE_SIZE = 500;
-const MAX_TREND_WEEKS = 12;
 const ACCENT = "#28785f";
 
-type Week = {
-  id: string;
-  week_number: string;
-  start_date: string;
-  end_date: string;
-};
-
-type PerformanceRecord = {
-  id: string;
-  week_id: string;
-  driver_email: string | null;
-  total_earnings: number | string | null;
-  earnings_per_hr: number | string | null;
-  trips_taken: number | string | null;
-  acceptance_rate: number | string | null;
-  completion_rate: number | string | null;
-  cancellation_rate: number | string | null;
-};
-
-type PaymentRecord = {
-  week_id: string;
-  driver_email: string;
-  weekly_payment: number | string | null;
-  total_dept: number | string | null;
-};
-
-type IncidentRecord = {
-  week_id: string;
-  driver_email: string;
-  incident_category: string;
-};
-
-type RiderRow = {
-  driver_email: string;
-  driver_name: string;
-};
+type Week = WeekRow;
 
 type WeekStats = {
   weekId: string;
@@ -121,63 +94,14 @@ const formatWeekRange = (week: Week) =>
     new Date(week.end_date)
   )}`;
 
-const fetchRowsForWeeks = async <T,>(
-  table: string,
-  select: string,
-  weekIds: string[]
-) => {
-  const rows: T[] = [];
-  if (!weekIds.length) return rows;
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const { data, error } = await supabaseClient
-      .from(table)
-      .select(select)
-      .in("week_id", weekIds)
-      .order("id")
-      .range(offset, offset + PAGE_SIZE - 1);
-    if (error) throw error;
-    const batch = (data ?? []) as T[];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
-  }
-  return rows;
-};
-
-const fetchRiderNames = async (emails: string[]) => {
-  const names = new Map<string, string>();
-  for (let offset = 0; offset < emails.length; offset += PAGE_SIZE) {
-    const batch = emails.slice(offset, offset + PAGE_SIZE);
-    const { data, error } = await supabaseClient
-      .from("riders")
-      .select("driver_email, driver_name")
-      .in("driver_email", batch);
-    if (error) throw error;
-    for (const rider of (data ?? []) as RiderRow[]) {
-      names.set(rider.driver_email.toLowerCase(), rider.driver_name);
-    }
-  }
-  return names;
-};
-
-const fetchWeekData = async (weekIds: string[]) => {
-  const [performanceRows, paymentRows, incidentRows] = await Promise.all([
-    fetchRowsForWeeks<PerformanceRecord>(
-      "performance_records",
-      "id, week_id, driver_email, total_earnings, earnings_per_hr, trips_taken, acceptance_rate, completion_rate, cancellation_rate",
-      weekIds
-    ),
-    fetchRowsForWeeks<PaymentRecord>(
-      "payment_records",
-      "id, week_id, driver_email, weekly_payment, total_dept",
-      weekIds
-    ),
-    fetchRowsForWeeks<IncidentRecord>(
-      "incident_records",
-      "id, week_id, driver_email, incident_category",
-      weekIds
-    ),
-  ]);
-  return { performanceRows, paymentRows, incidentRows };
+const EMPTY_RECORDS: PerformanceRecord[] = [];
+const EMPTY_PAYMENTS: PaymentRecord[] = [];
+const EMPTY_INCIDENTS: IncidentRecord[] = [];
+const EMPTY_NAMES = new Map<string, string>();
+const EMPTY_COMPARE = {
+  records: EMPTY_RECORDS,
+  payments: EMPTY_PAYMENTS,
+  incidents: EMPTY_INCIDENTS,
 };
 
 const buildWeekStats = (
@@ -336,33 +260,15 @@ const OverviewSkeleton = () => {
 export const OverviewPage = () => {
   const { token } = theme.useToken();
   const navigate = useNavigate();
-  const [weeks, setWeeks] = useState<Week[]>([]);
-  const [weeksLoaded, setWeeksLoaded] = useState(false);
-  const [recordsLoaded, setRecordsLoaded] = useState(false);
+  const weeksQuery = useQuery({ queryKey: ["weeks"], queryFn: fetchWeeks });
+  const weeks = useMemo(() => weeksQuery.data ?? [], [weeksQuery.data]);
+  const weeksLoaded = !weeksQuery.isPending;
   const [weekIndex, setWeekIndex] = useState(0);
   const [trendRange, setTrendRange] = useState(8);
-  const [records, setRecords] = useState<PerformanceRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
-  const [riderNames, setRiderNames] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
-    const loadWeeks = async () => {
-      const { data, error } = await supabaseClient
-        .from("weeks")
-        .select("id, week_number, start_date, end_date")
-        .order("start_date", { ascending: false });
-      if (error) {
-        message.error(error.message);
-        setRecordsLoaded(true);
-        setWeeksLoaded(true);
-        return;
-      }
-      setWeeks((data ?? []) as Week[]);
-      setWeeksLoaded(true);
-    };
-    void loadWeeks();
-  }, []);
+    if (weeksQuery.error) message.error(weeksQuery.error.message);
+  }, [weeksQuery.error]);
 
   // weeks are sorted newest first; index 0 is the latest week.
   const trendWeeks = useMemo(
@@ -371,39 +277,26 @@ export const OverviewPage = () => {
   );
   const selectedWeek = weeks[weekIndex];
 
+  const trendKey = overviewTrendKey(trendWeeks);
+  const trendQuery = useQuery({
+    queryKey: ["overview-trend", trendKey],
+    queryFn: () => loadTrendData(trendWeeks),
+    enabled: trendWeeks.length > 0,
+    // Keeps the previous window on screen while a new one loads.
+    placeholderData: keepPreviousData,
+  });
+  const records = trendQuery.data?.records ?? EMPTY_RECORDS;
+  const payments = trendQuery.data?.payments ?? EMPTY_PAYMENTS;
+  const incidents = trendQuery.data?.incidents ?? EMPTY_INCIDENTS;
+  const riderNames = trendQuery.data?.riderNames ?? EMPTY_NAMES;
+  const recordsLoaded =
+    weeksLoaded &&
+    (!trendWeeks.length ||
+      (!trendQuery.isPlaceholderData && !trendQuery.isPending));
+
   useEffect(() => {
-    const loadRecords = async () => {
-      if (!trendWeeks.length) {
-        setRecords([]);
-        setPayments([]);
-        setIncidents([]);
-        if (weeksLoaded) setRecordsLoaded(true);
-        return;
-      }
-      try {
-        const weekIds = trendWeeks.map((w) => w.id);
-        const { performanceRows, paymentRows, incidentRows } =
-          await fetchWeekData(weekIds);
-        setRecords(performanceRows);
-        setPayments(paymentRows);
-        setIncidents(incidentRows);
-        const emails = [
-          ...new Set(
-            performanceRows
-              .filter((r) => r.week_id === trendWeeks[0].id)
-              .map((r) => (r.driver_email ?? "").trim().toLowerCase())
-              .filter(Boolean)
-          ),
-        ];
-        setRiderNames(await fetchRiderNames(emails));
-      } catch (error) {
-        message.error((error as Error).message);
-      } finally {
-        setRecordsLoaded(true);
-      }
-    };
-    void loadRecords();
-  }, [trendWeeks, weeksLoaded]);
+    if (trendQuery.error) message.error(trendQuery.error.message);
+  }, [trendQuery.error]);
 
   // Stats per week, oldest first, so trends read left to right.
   const weekStats: WeekStats[] = useMemo(() => {
@@ -416,12 +309,27 @@ export const OverviewPage = () => {
   // Compare weeks: any selected weeks are fetched on their own, since they
   // may fall outside the 12-week trend window.
   const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [compareData, setCompareData] = useState<{
-    records: PerformanceRecord[];
-    payments: PaymentRecord[];
-    incidents: IncidentRecord[];
-  }>({ records: [], payments: [], incidents: [] });
-  const [compareLoading, setCompareLoading] = useState(false);
+  const compareQuery = useQuery({
+    queryKey: ["overview-compare", compareIds.join(",")],
+    queryFn: () => fetchWeekData(compareIds),
+    enabled: compareIds.length > 0,
+  });
+  const compareData = useMemo(
+    () =>
+      compareQuery.data
+        ? {
+            records: compareQuery.data.performanceRows,
+            payments: compareQuery.data.paymentRows,
+            incidents: compareQuery.data.incidentRows,
+          }
+        : EMPTY_COMPARE,
+    [compareQuery.data]
+  );
+  const compareLoading = compareIds.length > 0 && compareQuery.isPending;
+
+  useEffect(() => {
+    if (compareQuery.error) message.error(compareQuery.error.message);
+  }, [compareQuery.error]);
   const compareSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -431,36 +339,6 @@ export const OverviewPage = () => {
       );
     }
   }, [weeks]);
-
-  useEffect(() => {
-    if (!compareIds.length) {
-      setCompareData({ records: [], payments: [], incidents: [] });
-      return;
-    }
-    let cancelled = false;
-    const loadCompare = async () => {
-      setCompareLoading(true);
-      try {
-        const { performanceRows, paymentRows, incidentRows } =
-          await fetchWeekData(compareIds);
-        if (!cancelled) {
-          setCompareData({
-            records: performanceRows,
-            payments: paymentRows,
-            incidents: incidentRows,
-          });
-        }
-      } catch (error) {
-        message.error((error as Error).message);
-      } finally {
-        if (!cancelled) setCompareLoading(false);
-      }
-    };
-    void loadCompare();
-    return () => {
-      cancelled = true;
-    };
-  }, [compareIds]);
 
   // Oldest first, matching the trend charts.
   const compareStats: WeekStats[] = useMemo(
