@@ -102,6 +102,8 @@ export const DataFeedPage = () => {
   const [weekForm] = Form.useForm<WeekForm>();
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
+  const [selectedRunIds, setSelectedRunIds] = useState<Key[]>([]);
+  const [deletingRuns, setDeletingRuns] = useState(false);
 
   const weekNumberById = useMemo(
     () => new Map(weeks.map((week) => [week.id, week.week_number])),
@@ -133,8 +135,30 @@ export const DataFeedPage = () => {
       notify.error({ content: `Unable to load sync log: ${error.message}` });
     } else {
       setRuns((data ?? []) as SyncRun[]);
+      setSelectedRunIds([]);
     }
     setRunsLoading(false);
+  };
+
+  // Deletes sync log entries only; the imported batches are not changed.
+  const deleteRuns = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setDeletingRuns(true);
+    const { error } = await supabaseClient
+      .from("sheet_sync_runs")
+      .delete()
+      .in("id", ids);
+    if (error) {
+      notify.error({ content: `Unable to delete: ${getErrorMessage(error)}` });
+    } else {
+      notify.success({
+        content: `Deleted ${ids.length} sync log entr${
+          ids.length === 1 ? "y" : "ies"
+        }.`,
+      });
+      await loadRuns();
+    }
+    setDeletingRuns(false);
   };
 
   useEffect(() => {
@@ -511,9 +535,32 @@ export const DataFeedPage = () => {
       <Card
         title="Sync log"
         extra={
-          selectedWeek ? (
-            <Text type="secondary">{selectedWeek.week_number}</Text>
-          ) : undefined
+          <Space>
+            {selectedWeek ? (
+              <Text type="secondary">{selectedWeek.week_number}</Text>
+            ) : null}
+            <Popconfirm
+              title={`Delete ${selectedRunIds.length} selected sync log entr${
+                selectedRunIds.length === 1 ? "y" : "ies"
+              }?`}
+              description="Only the log entries are removed. Imported batches are not changed."
+              okText="Delete"
+              okButtonProps={{ danger: true }}
+              disabled={selectedRunIds.length === 0}
+              onConfirm={() => deleteRuns(selectedRunIds as string[])}
+            >
+              <Button
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                disabled={selectedRunIds.length === 0}
+                loading={deletingRuns}
+              >
+                Delete selected
+                {selectedRunIds.length ? ` (${selectedRunIds.length})` : ""}
+              </Button>
+            </Popconfirm>
+          </Space>
         }
       >
         <Table<SyncRun>
@@ -521,6 +568,10 @@ export const DataFeedPage = () => {
           size="small"
           loading={runsLoading}
           dataSource={runs}
+          rowSelection={{
+            selectedRowKeys: selectedRunIds,
+            onChange: (keys) => setSelectedRunIds(keys),
+          }}
           pagination={{ pageSize: 10, showSizeChanger: false }}
           columns={[
             {
@@ -564,6 +615,29 @@ export const DataFeedPage = () => {
                   "en-US"
                 )} removed`,
             },
+            {
+              title: "",
+              key: "actions",
+              align: "right",
+              render: (_, record) => (
+                <Popconfirm
+                  title="Delete this sync log entry?"
+                  description="Only the log entry is removed. Imported batches are not changed."
+                  okText="Delete"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => deleteRuns([record.id])}
+                >
+                  <Button
+                    danger
+                    size="small"
+                    icon={<DeleteOutlined />}
+                    disabled={deletingRuns}
+                  >
+                   
+                  </Button>
+                </Popconfirm>
+              ),
+            },
           ]}
           locale={{
             emptyText: selectedWeek
@@ -577,7 +651,8 @@ export const DataFeedPage = () => {
         <Paragraph type="secondary" style={{ margin: 0 }}>
           Google Sheet batches are kept in step with the sheet: a sync updates
           changed rows and removes rows deleted from the sheet. Deleting a batch
-          here removes its records from database only; it does not change the sheet.
+          here removes its records from database only; it does not change the
+          sheet.
         </Paragraph>
       </Card>
     </Space>
